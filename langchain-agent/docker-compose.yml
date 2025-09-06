@@ -1,0 +1,84 @@
+version: '3.8'
+
+services:
+  # ChromaDB for vector storage
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: code-agent-chromadb
+    ports:
+      - "8000:8000"
+    volumes:
+      - chromadb_data:/chroma/chroma
+    environment:
+      - CHROMA_SERVER_HOST=0.0.0.0
+      - CHROMA_SERVER_HTTP_PORT=8000
+    networks:
+      - code-agent-network
+
+  # Redis for caching
+  redis:
+    image: redis:7-alpine
+    container_name: code-agent-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - code-agent-network
+
+  # PostgreSQL for persistent storage
+  postgres:
+    image: postgres:15-alpine
+    container_name: code-agent-postgres
+    environment:
+      - POSTGRES_DB=codeagent
+      - POSTGRES_USER=codeagent
+      - POSTGRES_PASSWORD=dev_password_123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - code-agent-network
+
+  # Code Agent Application
+  code-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: code-agent-app
+    ports:
+      - "8080:8000"
+    environment:
+      - APP_ENV=development
+      - APP_HOST=0.0.0.0
+      - APP_PORT=8000
+      - DATABASE_URL=postgresql://codeagent:dev_password_123@postgres:5432/codeagent
+      - REDIS_URL=redis://redis:6379/0
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+      - CHROMA_PERSIST_DIRECTORY=/app/data/chroma
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    depends_on:
+      - chromadb
+      - redis
+      - postgres
+    networks:
+      - code-agent-network
+    restart: unless-stopped
+
+volumes:
+  chromadb_data:
+    driver: local
+  redis_data:
+    driver: local
+  postgres_data:
+    driver: local
+
+networks:
+  code-agent-network:
+    driver: bridge
